@@ -147,7 +147,8 @@ class Message:
         internal_date = datetime.fromtimestamp(internal_date_ms / 1000, tz=UTC)
         payload = data.get("payload", {})
         headers = [
-            Header(name=h["name"], value=h["value"]) for h in payload.get("headers", [])
+            Header(name=h.get("name", ""), value=h.get("value", ""))
+            for h in payload.get("headers", [])
         ]
         parts_data = payload.get("parts", [])
         if not parts_data:
