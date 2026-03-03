@@ -95,11 +95,17 @@ def should_skip_existing(output_path: Path) -> bool:
     return output_path.exists() and output_path.stat().st_size > 0
 
 
-def _render_message_body(message: Message, image_dir: Path | None) -> str:
+def _render_message_body(
+    message: Message,
+    image_dir: Path | None,
+    strip_quotes: bool = False,
+) -> str:
     """Convert message body to Markdown."""
     html = message.get_html_body()
     if html:
-        return convert_html_to_markdown(html, message.id, image_dir)
+        return convert_html_to_markdown(
+            html, message.id, image_dir, strip_quotes=strip_quotes
+        )
     text = message.get_text_body()
     if text:
         return text.strip()
@@ -111,6 +117,7 @@ def export_thread(
     output_path: Path,
     download_attachments: bool = False,
     image_dir: Path | None = None,
+    strip_quotes: bool = False,
 ) -> None:
     """Export a single thread to a Markdown file."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +128,7 @@ def export_thread(
     for i, msg in enumerate(messages):
         parts.append(format_message_header(msg))
         parts.append("")
-        parts.append(_render_message_body(msg, image_dir))
+        parts.append(_render_message_body(msg, image_dir, strip_quotes=strip_quotes))
         if i < len(messages) - 1:
             parts.append("\n---\n")
 

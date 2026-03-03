@@ -109,6 +109,9 @@ def thread(
     flatten: bool = typer.Option(
         False, "--flatten", help="Flatten thread (ignore reply structure)"
     ),
+    strip_quotes: bool = typer.Option(
+        False, "--strip-quotes", help="Remove quoted reply blocks instead of converting"
+    ),
 ) -> None:
     """Export a thread (conversation) to Markdown."""
     _require_gog()
@@ -117,7 +120,12 @@ def thread(
         if flatten:
             t.messages = sort_messages_in_thread(t.messages)
         out_path = output or Path(f"{thread_id}.md")
-        export_thread(t, out_path, download_attachments=download_attachments)
+        export_thread(
+            t,
+            out_path,
+            download_attachments=download_attachments,
+            strip_quotes=strip_quotes,
+        )
         typer.echo(f"Exported {len(t.messages)} message(s) to {out_path}")
     except GogError as e:
         typer.echo(f"❌ Error: {e}", err=True)
@@ -150,6 +158,11 @@ def search(
         "--skip-existing/--no-skip-existing",
         help="Skip already exported threads",
     ),
+    strip_quotes: bool = typer.Option(
+        False,
+        "--strip-quotes",
+        help="Remove quoted reply blocks instead of converting",
+    ),
 ) -> None:
     """Search and export multiple messages/threads."""
     _require_gog()
@@ -171,7 +184,12 @@ def search(
                 if skip_existing and should_skip_existing(out_path):
                     skipped += 1
                     continue
-                export_thread(t, out_path, download_attachments=download_attachments)
+                export_thread(
+                    t,
+                    out_path,
+                    download_attachments=download_attachments,
+                    strip_quotes=strip_quotes,
+                )
                 exported += 1
                 logger.info("Exported: %s → %s", t.subject, out_path)
             except GogError as e:

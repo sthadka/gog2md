@@ -48,9 +48,23 @@ def pre_clean_html(soup: BeautifulSoup) -> BeautifulSoup:
     return soup
 
 
-def handle_gmail_quotes(soup: BeautifulSoup) -> BeautifulSoup:
-    """Convert <div class="gmail_quote"> to blockquote structure."""
+def strip_gmail_quotes(soup: BeautifulSoup) -> BeautifulSoup:
+    """Remove all Gmail quote blocks entirely."""
     for div in soup.find_all("div", class_="gmail_quote"):
+        div.decompose()
+    return soup
+
+
+def handle_gmail_quotes(soup: BeautifulSoup) -> BeautifulSoup:
+    """
+    Convert Gmail quote divs to blockquote structure for markdownify.
+
+    Handles nested quote levels: inner gmail_quote divs are processed
+    first (deepest first via find_all), so they become nested blockquotes.
+    Attribution lines (e.g., "On Mar 1, Alice wrote:") are preserved.
+    """
+    # Process innermost first by reversing the found list
+    for div in reversed(soup.find_all("div", class_="gmail_quote")):
         blockquote = soup.new_tag("blockquote")
         blockquote.extend(list(div.children))
         div.replace_with(blockquote)
@@ -129,12 +143,13 @@ def convert_html_to_markdown(
     html: str,
     message_id: str,
     image_dir: Path | None = None,
+    strip_quotes: bool = False,
 ) -> str:
     """
     Main conversion pipeline:
     1. Parse HTML with BeautifulSoup
     2. Pre-clean (remove junk)
-    3. Handle Gmail quote blocks
+    3. Handle Gmail quote blocks (or strip them)
     4. Extract inline images
     5. Convert to Markdown
     6. Post-process
@@ -144,7 +159,10 @@ def convert_html_to_markdown(
 
     soup = BeautifulSoup(html, "lxml")
     soup = pre_clean_html(soup)
-    soup = handle_gmail_quotes(soup)
+    if strip_quotes:
+        soup = strip_gmail_quotes(soup)
+    else:
+        soup = handle_gmail_quotes(soup)
 
     if image_dir is not None:
         soup = extract_inline_images(soup, message_id, image_dir)

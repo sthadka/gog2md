@@ -11,6 +11,7 @@ from gog2md.converter import (
     handle_gmail_quotes,
     post_process_markdown,
     pre_clean_html,
+    strip_gmail_quotes,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -72,6 +73,40 @@ class TestHandleGmailQuotes:
         soup = self._parse('<div class="other_class"><p>not quoted</p></div>')
         result = handle_gmail_quotes(soup)
         assert result.find("div", class_="other_class") is not None
+
+    def test_nested_quotes_become_nested_blockquotes(self):
+        html = (
+            '<div class="gmail_quote">outer<div class="gmail_quote">inner</div></div>'
+        )
+        result = handle_gmail_quotes(self._parse(html))
+        blockquotes = result.find_all("blockquote")
+        assert len(blockquotes) >= 2
+
+    def test_attribution_line_preserved(self):
+        html = (
+            '<div class="gmail_quote">'
+            "<p>On Mar 1, Alice wrote:</p>"
+            "<p>original text</p>"
+            "</div>"
+        )
+        result = handle_gmail_quotes(self._parse(html))
+        assert "Alice wrote" in str(result)
+
+
+class TestStripGmailQuotes:
+    def _parse(self, html: str) -> BeautifulSoup:
+        return BeautifulSoup(html, "lxml")
+
+    def test_removes_quote_divs(self):
+        html = '<p>main</p><div class="gmail_quote"><p>quoted</p></div>'
+        result = strip_gmail_quotes(self._parse(html))
+        assert result.find("div", class_="gmail_quote") is None
+        assert result.find("p") is not None
+
+    def test_leaves_main_content(self):
+        html = '<p>main content</p><div class="gmail_quote">quote</div>'
+        result = strip_gmail_quotes(self._parse(html))
+        assert "main content" in str(result)
 
 
 class TestPostProcessMarkdown:
@@ -138,3 +173,14 @@ class TestConvertHtmlToMarkdown:
         result = convert_html_to_markdown(html, "msg001")
         assert "Item one" in result
         assert "Item two" in result
+
+    def test_strip_quotes_removes_gmail_quotes(self):
+        html = '<p>main</p><div class="gmail_quote"><p>quoted</p></div>'
+        result = convert_html_to_markdown(html, "msg001", strip_quotes=True)
+        assert "quoted" not in result
+        assert "main" in result
+
+    def test_default_preserves_gmail_quotes(self):
+        html = '<p>main</p><div class="gmail_quote"><p>quoted</p></div>'
+        result = convert_html_to_markdown(html, "msg001")
+        assert "quoted" in result
