@@ -1,0 +1,169 @@
+"""Typer-based CLI for gog2md."""
+
+from __future__ import annotations
+
+import logging
+import sys
+from enum import StrEnum
+from pathlib import Path
+
+import typer
+
+from .gog_wrapper import (
+    GogError,
+    check_gog_installed,
+    get_message,
+    get_thread,
+    search_threads,
+)
+from .threading import deduplicate_threads, sort_messages_in_thread
+from .writer import (
+    export_message,
+    export_thread,
+    generate_filename,
+    should_skip_existing,
+)
+
+app = typer.Typer(
+    name="gog2md",
+    help="Convert Gmail emails to Markdown using gog CLI.",
+    add_completion=False,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s: %(message)s",
+    stream=sys.stderr,
+)
+logger = logging.getLogger(__name__)
+
+
+class OrganizeByOption(StrEnum):
+    DATE = "date"
+    THREAD = "thread"
+    LABEL = "label"
+
+
+def _require_gog() -> None:
+    if not check_gog_installed():
+        typer.echo(
+            "❌ Error: gog command not found\n\n"
+            "gog2md requires gog to be installed and in your PATH.\n\n"
+            "Install gog: https://github.com/steipete/gogcli\n"
+            "Or install with Homebrew:\n"
+            "  brew install steipete/tap/gog",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+
+@app.command()
+def message(
+    message_id: str = typer.Argument(..., help="Gmail message ID to export"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output file path"),
+    download_attachments: bool = typer.Option(
+        False, "--download-attachments", "-a", help="Download attachments"
+    ),
+) -> None:
+    """Export a single message to Markdown."""
+    _require_gog()
+    try:
+        msg = get_message(message_id)
+        out_path = output or Path(f"{message_id}.md")
+        export_message(msg, out_path, download_attachments=download_attachments)
+        typer.echo(f"Exported to {out_path}")
+    except GogError as e:
+        typer.echo(f"❌ Error: {e}", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def thread(
+    thread_id: str = typer.Argument(..., help="Gmail thread ID to export"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output file path"),
+    download_attachments: bool = typer.Option(
+        False, "--download-attachments", "-a", help="Download attachments"
+    ),
+    flatten: bool = typer.Option(
+        False, "--flatten", help="Flatten thread (ignore reply structure)"
+    ),
+) -> None:
+    """Export a thread (conversation) to Markdown."""
+    _require_gog()
+    try:
+        t = get_thread(thread_id)
+        if flatten:
+            t.messages = sort_messages_in_thread(t.messages)
+        out_path = output or Path(f"{thread_id}.md")
+        export_thread(t, out_path, download_attachments=download_attachments)
+        typer.echo(f"Exported {len(t.messages)} message(s) to {out_path}")
+    except GogError as e:
+        typer.echo(f"❌ Error: {e}", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Gmail search query"),
+    output_dir: Path = typer.Option(
+        Path("./emails"), "--output-dir", "-d", help="Output directory"
+    ),
+    organize_by: OrganizeByOption = typer.Option(
+        OrganizeByOption.DATE, "--organize-by", help="File organization strategy"
+    ),
+    max_results: int = typer.Option(
+        100, "--max-results", "-n", help="Maximum number of threads to fetch"
+    ),
+    download_attachments: bool = typer.Option(
+        False, "--download-attachments", "-a", help="Download attachments"
+    ),
+    skip_existing: bool = typer.Option(
+        True,
+        "--skip-existing/--no-skip-existing",
+        help="Skip already exported threads",
+    ),
+) -> None:
+    """Search and export multiple messages/threads."""
+    _require_gog()
+    try:
+        typer.echo(f"Searching: {query}", err=True)
+        summaries = search_threads(query, max_results=max_results)
+        typer.echo(f"Found {len(summaries)} thread(s)", err=True)
+
+        exported = 0
+        skipped = 0
+        for summary in summaries:
+            try:
+                t = get_thread(summary.id)
+                out_path = generate_filename(t, organize_by.value, output_dir)
+                if skip_existing and should_skip_existing(out_path):
+                    skipped += 1
+                    continue
+                export_thread(t, out_path, download_attachments=download_attachments)
+                exported += 1
+                logger.info("Exported: %s → %s", t.subject, out_path)
+            except GogError as e:
+                logger.warning("Skipping thread %s: %s", summary.id, e)
+
+        typer.echo(
+            f"Exported {exported} thread(s) to {output_dir}/ (skipped {skipped})"
+        )
+
+        # deduplicate_threads is available for programmatic callers
+        _ = deduplicate_threads
+
+    except GogError as e:
+        typer.echo(f"❌ Error: {e}", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def tui() -> None:
+    """Launch interactive TUI for browsing and exporting."""
+    try:
+        from .tui import run_tui  # noqa: PLC0415
+
+        run_tui()
+    except ImportError as e:
+        typer.echo(f"❌ TUI dependencies not available: {e}", err=True)
+        raise typer.Exit(1)

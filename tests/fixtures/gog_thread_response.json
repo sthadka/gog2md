@@ -1,0 +1,49 @@
+{
+  "id": "18d4f2a3b8c9e1f0",
+  "historyId": "12345",
+  "messages": [
+    {
+      "id": "msg001",
+      "threadId": "18d4f2a3b8c9e1f0",
+      "labelIds": ["INBOX", "IMPORTANT"],
+      "internalDate": "1740844320000",
+      "payload": {
+        "mimeType": "text/html",
+        "headers": [
+          {"name": "From", "value": "Alice Johnson <alice@example.com>"},
+          {"name": "To", "value": "Bob Smith <bob@example.com>"},
+          {"name": "Subject", "value": "Re: API design discussion"},
+          {"name": "Date", "value": "Mon, 01 Mar 2026 14:32:00 +0000"},
+          {"name": "Message-ID", "value": "<msg001@example.com>"}
+        ],
+        "body": {
+          "size": 200,
+          "data": "PGh0bWw+PGJvZHk+SGV5IEJvYiwgSSd2ZSBiZWVuIHRoaW5raW5nIGFib3V0IHRoZSBBUEkgZGVzaWduLi4uPC9ib2R5PjwvaHRtbD4="
+        },
+        "parts": []
+      }
+    },
+    {
+      "id": "msg002",
+      "threadId": "18d4f2a3b8c9e1f0",
+      "labelIds": ["INBOX"],
+      "internalDate": "1740930720000",
+      "payload": {
+        "mimeType": "text/html",
+        "headers": [
+          {"name": "From", "value": "Bob Smith <bob@example.com>"},
+          {"name": "To", "value": "Alice Johnson <alice@example.com>"},
+          {"name": "Subject", "value": "Re: API design discussion"},
+          {"name": "Date", "value": "Tue, 02 Mar 2026 09:12:00 +0000"},
+          {"name": "Message-ID", "value": "<msg002@example.com>"},
+          {"name": "In-Reply-To", "value": "<msg001@example.com>"}
+        ],
+        "body": {
+          "size": 150,
+          "data": "PGh0bWw+PGJvZHk+VGhhbmtzIEFsaWNlLCBJIGxpa2UgdGhlIGFwcHJvYWNoLjwvYm9keT48L2h0bWw+"
+        },
+        "parts": []
+      }
+    }
+  ]
+}

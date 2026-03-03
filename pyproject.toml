@@ -1,0 +1,45 @@
+[project]
+name = "gog2md"
+version = "0.1.0"
+description = "Convert Gmail emails to Markdown using gog CLI"
+authors = [{name = "gog2md", email = "gog2md@example.com"}]
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12.0",
+    "textual>=0.82.0",
+    "markdownify>=0.13.0",
+    "beautifulsoup4>=4.12.0",
+    "pyyaml>=6.0.0",
+    "lxml>=5.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=5.0.0",
+    "mypy>=1.11.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+gog2md = "gog2md.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=gog2md --cov-report=term-missing"
