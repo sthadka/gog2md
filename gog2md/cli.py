@@ -9,6 +9,7 @@ from pathlib import Path
 
 import typer
 
+from . import __version__
 from .gog_wrapper import (
     GogError,
     check_gog_installed,
@@ -29,6 +30,27 @@ app = typer.Typer(
     help="Convert Gmail emails to Markdown using gog CLI.",
     add_completion=False,
 )
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"gog2md {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show version and exit.",
+    ),
+) -> None:
+    """Convert Gmail emails to Markdown using gog CLI."""
+
 
 logging.basicConfig(
     level=logging.INFO,
