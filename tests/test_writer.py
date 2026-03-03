@@ -16,6 +16,7 @@ from gog2md.writer import (
     format_message_header,
     generate_filename,
     generate_frontmatter,
+    is_source_newer,
     should_skip_existing,
     slugify,
 )
@@ -143,6 +144,33 @@ class TestGenerateFilename:
         out = generate_filename(sample_thread, "unknown", Path("/tmp/emails"))
         assert out.name.endswith(".md")
         assert out.parent == Path("/tmp/emails")
+
+
+class TestIsSourceNewer:
+    def test_returns_true_when_file_missing(self, tmp_path):
+        from datetime import UTC, datetime
+
+        date = datetime.now(tz=UTC)
+        assert is_source_newer(tmp_path / "missing.md", date) is True
+
+    def test_returns_true_when_source_newer_than_file(self, tmp_path):
+        import time
+        from datetime import UTC, datetime
+
+        f = tmp_path / "old.md"
+        f.write_text("old content")
+        # Ensure file mtime is in the past
+        time.sleep(0.01)
+        future_date = datetime.now(tz=UTC)
+        assert is_source_newer(f, future_date) is True
+
+    def test_returns_false_when_file_newer_than_source(self, tmp_path):
+        from datetime import UTC, datetime
+
+        f = tmp_path / "new.md"
+        f.write_text("content")
+        past_date = datetime.fromtimestamp(0, tz=UTC)  # epoch
+        assert is_source_newer(f, past_date) is False
 
 
 class TestShouldSkipExisting:

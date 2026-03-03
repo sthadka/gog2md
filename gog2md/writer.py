@@ -95,6 +95,18 @@ def should_skip_existing(output_path: Path) -> bool:
     return output_path.exists() and output_path.stat().st_size > 0
 
 
+def is_source_newer(output_path: Path, source_date: datetime) -> bool:
+    """Return True if source_date is newer than output_path's mtime.
+
+    Returns True (should re-export) when the file doesn't exist or the
+    source message is newer than the last export.
+    """
+    if not output_path.exists():
+        return True
+    file_mtime = datetime.fromtimestamp(output_path.stat().st_mtime, tz=UTC)
+    return source_date > file_mtime
+
+
 def _render_message_body(
     message: Message,
     image_dir: Path | None,

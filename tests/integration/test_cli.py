@@ -202,6 +202,67 @@ class TestSearchCommandExtended:
         # Should succeed overall (individual thread errors are warnings)
         assert result.exit_code == 0
 
+    def test_force_flag_always_exports(self, thread_data, search_data, tmp_path):
+        """Cover --force flag: always re-export even if file exists."""
+        out_dir = tmp_path / "emails"
+
+        def fake_run(cmd, **kwargs):
+            if "search" in cmd:
+                return _mock_run(stdout=json.dumps(search_data))
+            return _mock_run(stdout=json.dumps(thread_data))
+
+        with patch("subprocess.run", side_effect=fake_run):
+            # First export
+            runner.invoke(
+                app,
+                ["search", "newer_than:7d", "--output-dir", str(out_dir)],
+            )
+            # Force re-export
+            result = runner.invoke(
+                app,
+                [
+                    "search",
+                    "newer_than:7d",
+                    "--output-dir",
+                    str(out_dir),
+                    "--force",
+                ],
+            )
+        assert result.exit_code == 0
+        assert "Exported" in result.output
+
+    def test_update_flag_skips_when_file_is_newer(
+        self, thread_data, search_data, tmp_path
+    ):
+        """Cover --update flag: skip when file is newer than source."""
+        out_dir = tmp_path / "emails"
+
+        def fake_run(cmd, **kwargs):
+            if "search" in cmd:
+                return _mock_run(stdout=json.dumps(search_data))
+            return _mock_run(stdout=json.dumps(thread_data))
+
+        with patch("subprocess.run", side_effect=fake_run):
+            # First export to create the file
+            runner.invoke(
+                app,
+                ["search", "newer_than:7d", "--output-dir", str(out_dir)],
+            )
+            # The fixture has messages from 2026-03-01/02, files were just created
+            # so files are newer → --update should skip
+            result = runner.invoke(
+                app,
+                [
+                    "search",
+                    "newer_than:7d",
+                    "--output-dir",
+                    str(out_dir),
+                    "--update",
+                ],
+            )
+        assert result.exit_code == 0
+        assert "skipped" in result.output
+
     def test_label_filter_excludes_non_matching_threads(
         self, thread_data, search_data, tmp_path
     ):

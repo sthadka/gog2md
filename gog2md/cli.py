@@ -22,6 +22,7 @@ from .writer import (
     export_message,
     export_thread,
     generate_filename,
+    is_source_newer,
     should_skip_existing,
 )
 
@@ -158,6 +159,18 @@ def search(
         "--skip-existing/--no-skip-existing",
         help="Skip already exported threads",
     ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-f",
+        help="Re-export even if output file already exists",
+    ),
+    update: bool = typer.Option(
+        False,
+        "--update",
+        "-u",
+        help="Re-export only if source message is newer than existing file",
+    ),
     strip_quotes: bool = typer.Option(
         False,
         "--strip-quotes",
@@ -181,7 +194,14 @@ def search(
             try:
                 t = get_thread(summary.id)
                 out_path = generate_filename(t, organize_by.value, output_dir)
-                if skip_existing and should_skip_existing(out_path):
+                if force:
+                    pass  # always export
+                elif update:
+                    _, latest_date = t.date_range
+                    if not is_source_newer(out_path, latest_date):
+                        skipped += 1
+                        continue
+                elif skip_existing and should_skip_existing(out_path):
                     skipped += 1
                     continue
                 export_thread(
