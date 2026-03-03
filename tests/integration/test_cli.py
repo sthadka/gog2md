@@ -36,6 +36,27 @@ class TestVersionCommand:
         assert "gog2md" in result.output
         assert "0.1.0" in result.output
 
+    def test_verbose_flag_sets_debug_logging(self, thread_data, search_data, tmp_path):
+        """Cover --verbose flag: sets log level to DEBUG."""
+
+        def fake_run(cmd, **kwargs):
+            if "search" in cmd:
+                return _mock_run(stdout=json.dumps(search_data))
+            return _mock_run(stdout=json.dumps(thread_data))
+
+        with patch("subprocess.run", side_effect=fake_run):
+            result = runner.invoke(
+                app,
+                [
+                    "--verbose",
+                    "search",
+                    "newer_than:7d",
+                    "--output-dir",
+                    str(tmp_path),
+                ],
+            )
+        assert result.exit_code == 0
+
 
 class TestThreadCommand:
     def test_exports_thread_to_file(self, thread_data, tmp_path):

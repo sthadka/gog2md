@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class GogError(Exception):
@@ -238,6 +241,7 @@ class ThreadSummary:
 
 def _run_gog(args: list[str]) -> Any:
     """Run a gog command and return parsed JSON output."""
+    logger.debug("Running: gog %s", " ".join(args))
     try:
         result = subprocess.run(
             ["gog"] + args,

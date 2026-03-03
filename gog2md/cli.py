@@ -8,6 +8,8 @@ from enum import StrEnum
 from pathlib import Path
 
 import typer
+from rich.console import Console
+from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from . import __version__
 from .gog_wrapper import (
@@ -31,12 +33,25 @@ app = typer.Typer(
     help="Convert Gmail emails to Markdown using gog CLI.",
     add_completion=False,
 )
+err_console = Console(stderr=True)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s: %(message)s",
+    stream=sys.stderr,
+)
+logger = logging.getLogger(__name__)
 
 
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"gog2md {__version__}")
         raise typer.Exit()
+
+
+def _verbose_callback(value: bool) -> None:
+    if value:
+        logging.getLogger().setLevel(logging.DEBUG)
 
 
 @app.callback()
@@ -49,16 +64,16 @@ def main(
         is_eager=True,
         help="Show version and exit.",
     ),
+    verbose: bool = typer.Option(
+        False,
+        "--verbose",
+        "-v",
+        callback=_verbose_callback,
+        is_eager=True,
+        help="Enable verbose DEBUG logging.",
+    ),
 ) -> None:
     """Convert Gmail emails to Markdown using gog CLI."""
-
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(levelname)s: %(message)s",
-    stream=sys.stderr,
-)
-logger = logging.getLogger(__name__)
 
 
 class OrganizeByOption(StrEnum):
@@ -96,7 +111,7 @@ def message(
         export_message(msg, out_path, download_attachments=download_attachments)
         typer.echo(f"Exported to {out_path}")
     except GogError as e:
-        typer.echo(f"❌ Error: {e}", err=True)
+        err_console.print(f"[bold red]❌ Error:[/bold red] {e}")
         raise typer.Exit(1)
 
 
@@ -129,7 +144,7 @@ def thread(
         )
         typer.echo(f"Exported {len(t.messages)} message(s) to {out_path}")
     except GogError as e:
-        typer.echo(f"❌ Error: {e}", err=True)
+        err_console.print(f"[bold red]❌ Error:[/bold red] {e}")
         raise typer.Exit(1)
 
 
@@ -180,40 +195,59 @@ def search(
     """Search and export multiple messages/threads."""
     _require_gog()
     try:
-        typer.echo(f"Searching: {query}", err=True)
-        summaries = search_threads(query, max_results=max_results)
-        typer.echo(f"Found {len(summaries)} thread(s)", err=True)
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            console=err_console,
+            transient=True,
+        ) as progress:
+            task = progress.add_task(f"Searching: {query}", total=None)
+            summaries = search_threads(query, max_results=max_results)
+            progress.update(task, description=f"Found {len(summaries)} thread(s)")
+
+        err_console.print(f"Found [bold]{len(summaries)}[/bold] thread(s)")
 
         label_set = set(labels)
         exported = 0
         skipped = 0
-        for summary in summaries:
-            # Filter by label if specified
-            if label_set and not label_set.intersection(summary.labels):
-                continue
-            try:
-                t = get_thread(summary.id)
-                out_path = generate_filename(t, organize_by.value, output_dir)
-                if force:
-                    pass  # always export
-                elif update:
-                    _, latest_date = t.date_range
-                    if not is_source_newer(out_path, latest_date):
-                        skipped += 1
-                        continue
-                elif skip_existing and should_skip_existing(out_path):
-                    skipped += 1
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            console=err_console,
+            transient=True,
+        ) as progress:
+            task = progress.add_task("Exporting...", total=len(summaries))
+            for summary in summaries:
+                # Filter by label if specified
+                if label_set and not label_set.intersection(summary.labels):
+                    progress.advance(task)
                     continue
-                export_thread(
-                    t,
-                    out_path,
-                    download_attachments=download_attachments,
-                    strip_quotes=strip_quotes,
-                )
-                exported += 1
-                logger.info("Exported: %s → %s", t.subject, out_path)
-            except GogError as e:
-                logger.warning("Skipping thread %s: %s", summary.id, e)
+                try:
+                    t = get_thread(summary.id)
+                    out_path = generate_filename(t, organize_by.value, output_dir)
+                    if force:
+                        pass  # always export
+                    elif update:
+                        _, latest_date = t.date_range
+                        if not is_source_newer(out_path, latest_date):
+                            skipped += 1
+                            progress.advance(task)
+                            continue
+                    elif skip_existing and should_skip_existing(out_path):
+                        skipped += 1
+                        progress.advance(task)
+                        continue
+                    export_thread(
+                        t,
+                        out_path,
+                        download_attachments=download_attachments,
+                        strip_quotes=strip_quotes,
+                    )
+                    exported += 1
+                    logger.info("Exported: %s → %s", t.subject, out_path)
+                except GogError as e:
+                    logger.warning("Skipping thread %s: %s", summary.id, e)
+                progress.advance(task)
 
         typer.echo(
             f"Exported {exported} thread(s) to {output_dir}/ (skipped {skipped})"
@@ -223,7 +257,7 @@ def search(
         _ = deduplicate_threads
 
     except GogError as e:
-        typer.echo(f"❌ Error: {e}", err=True)
+        err_console.print(f"[bold red]❌ Error:[/bold red] {e}")
         raise typer.Exit(1)
 
 

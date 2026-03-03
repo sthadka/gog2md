@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import ClassVar
 
@@ -22,6 +23,8 @@ from textual.widgets.selection_list import Selection
 
 from .gog_wrapper import GogError, ThreadSummary, get_thread, search_threads
 from .writer import OrganizeBy, export_thread, generate_filename, should_skip_existing
+
+logger = logging.getLogger(__name__)
 
 
 class StatusBar(Static):
@@ -277,5 +280,14 @@ def run_tui(
     organize_by: str = OrganizeBy.DATE,
 ) -> None:
     """Launch the TUI application."""
+    # Set up file logging for the TUI session
+    log_dir = Path.home() / ".gog2md"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    file_handler = logging.FileHandler(log_dir / "tui.log")
+    file_handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    )
+    logging.getLogger("gog2md").addHandler(file_handler)
+
     app = GogMDApp(query=query, output_dir=output_dir, organize_by=organize_by)
     app.run()

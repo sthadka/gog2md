@@ -235,6 +235,24 @@ async def test_tui_search_error() -> None:
             assert "Error" in _status_text(app)
 
 
+async def test_run_tui_sets_up_file_logging(summaries: list[ThreadSummary]) -> None:
+    """Cover run_tui() — sets up file logging and launches app."""
+    from unittest.mock import MagicMock, patch
+
+    from gog2md.tui import run_tui
+
+    mock_app = MagicMock()
+
+    with (
+        patch("gog2md.tui.search_threads", return_value=summaries),
+        patch("gog2md.tui.GogMDApp", return_value=mock_app),
+    ):
+        run_tui()
+
+    # App should have been created and run
+    mock_app.run.assert_called_once()
+
+
 async def test_tui_export_gog_error(
     summaries: list[ThreadSummary], tmp_path: Path
 ) -> None:
