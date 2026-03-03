@@ -8,7 +8,17 @@ from typing import ClassVar
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Static
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Header,
+    Input,
+    Label,
+    SelectionList,
+    Static,
+)
+from textual.widgets.selection_list import Selection
 
 from .gog_wrapper import GogError, ThreadSummary, get_thread, search_threads
 from .writer import OrganizeBy, export_thread, generate_filename, should_skip_existing
@@ -45,8 +55,29 @@ class GogMDApp(App[None]):
         width: 12;
     }
 
-    #thread-table {
+    #main-content {
         height: 1fr;
+        layout: horizontal;
+    }
+
+    #label-sidebar {
+        width: 24;
+        border: solid $secondary;
+        padding: 0 1;
+    }
+
+    #label-title {
+        height: 1;
+        text-style: bold;
+        margin-bottom: 1;
+    }
+
+    #label-list {
+        height: 1fr;
+    }
+
+    #thread-table {
+        width: 1fr;
         border: solid $primary;
     }
 
@@ -91,6 +122,8 @@ class GogMDApp(App[None]):
         self._organize_by = organize_by
         self._threads: list[ThreadSummary] = []
         self._selected_ids: set[str] = set()
+        self._active_labels: set[str] = set()
+        self._labels_initialized: bool = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -102,7 +135,11 @@ class GogMDApp(App[None]):
                     id="search-input",
                 )
                 yield Button("Refresh", id="refresh-btn", variant="primary")
-            yield DataTable(id="thread-table", cursor_type="row")
+            with Horizontal(id="main-content"):
+                with Vertical(id="label-sidebar"):
+                    yield Label("Filter by label:", id="label-title")
+                    yield SelectionList[str](id="label-list")
+                yield DataTable(id="thread-table", cursor_type="row")
             with Horizontal(id="action-bar"):
                 yield Button("Export Selected", id="export-btn", variant="success")
                 yield Label("", id="select-count")
@@ -120,15 +157,42 @@ class GogMDApp(App[None]):
         status.set_status(f"Loading threads for: {query}")
         try:
             self._threads = search_threads(query, max_results=50)
+            self._update_label_sidebar()
             self._populate_table()
             status.set_status(f"Loaded {len(self._threads)} thread(s)")
         except GogError as e:
             status.set_status(f"Error: {e}")
 
+    def _update_label_sidebar(self) -> None:
+        """Repopulate label filter sidebar from loaded threads."""
+        all_labels: set[str] = set()
+        for t in self._threads:
+            all_labels.update(t.labels)
+
+        label_list = self.query_one("#label-list", SelectionList)
+        label_list.clear_options()
+        for label in sorted(all_labels):
+            label_list.add_option(Selection(label, label, True))
+
+        self._active_labels = all_labels.copy()
+        self._labels_initialized = True
+
+    def _get_filtered_threads(self) -> list[ThreadSummary]:
+        """Return threads filtered by active label selections."""
+        if not self._labels_initialized:
+            return self._threads
+        if not self._active_labels:
+            return []
+        return [
+            t
+            for t in self._threads
+            if any(lbl in self._active_labels for lbl in t.labels)
+        ]
+
     def _populate_table(self) -> None:
         table = self.query_one(DataTable)
         table.clear()
-        for t in self._threads:
+        for t in self._get_filtered_threads():
             selected = "✓" if t.id in self._selected_ids else " "
             date_str = t.date.strftime("%Y-%m-%d")
             labels = ", ".join(t.labels[:3])
@@ -145,15 +209,25 @@ class GogMDApp(App[None]):
         elif event.button.id == "export-btn":
             self.action_export_selected()
 
+    def on_selection_list_selected_changed(
+        self,
+        event: SelectionList.SelectedChanged[str],
+    ) -> None:
+        """Handle label filter checkbox changes — filter table without new API call."""
+        self._active_labels = set(event.selection_list.selected)
+        self._populate_table()
+
     def action_refresh(self) -> None:
         self._selected_ids.clear()
+        self._labels_initialized = False
         self._load_threads()
 
     def action_toggle_select(self) -> None:
         table = self.query_one(DataTable)
         row_idx = table.cursor_row
-        if 0 <= row_idx < len(self._threads):
-            thread_id = self._threads[row_idx].id
+        filtered = self._get_filtered_threads()
+        if 0 <= row_idx < len(filtered):
+            thread_id = filtered[row_idx].id
             if thread_id in self._selected_ids:
                 self._selected_ids.discard(thread_id)
             else:
@@ -162,7 +236,7 @@ class GogMDApp(App[None]):
             table.move_cursor(row=row_idx)
 
     def action_select_all(self) -> None:
-        self._selected_ids = {t.id for t in self._threads}
+        self._selected_ids = {t.id for t in self._get_filtered_threads()}
         self._populate_table()
 
     def action_deselect_all(self) -> None:
