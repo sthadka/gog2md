@@ -54,6 +54,14 @@ class TestSearchThreads:
         assert isinstance(summaries[0], ThreadSummary)
         assert summaries[0].id == "18d4f2a3b8c9e1f0"
 
+    def test_handles_dict_response_with_messages_key(self, search_json):
+        """Cover the dict branch in search_threads."""
+        wrapped = {"messages": search_json}
+        mock_result = MagicMock(returncode=0, stdout=json.dumps(wrapped), stderr="")
+        with patch("subprocess.run", return_value=mock_result):
+            summaries = search_threads("test")
+        assert len(summaries) == 2
+
     def test_raises_not_found_when_gog_missing(self):
         with patch("subprocess.run", side_effect=FileNotFoundError):
             with pytest.raises(GogNotFoundError):
@@ -100,6 +108,13 @@ class TestGetThread:
         assert msg.subject == "Re: API design discussion"
         assert "alice@example.com" in msg.from_
 
+    def test_raises_api_error_on_non_dict_response(self):
+        """Cover the 'not isinstance(data, dict)' branch in get_thread."""
+        mock_result = MagicMock(returncode=0, stdout=json.dumps([1, 2, 3]), stderr="")
+        with patch("subprocess.run", return_value=mock_result):
+            with pytest.raises(GogAPIError):
+                get_thread("someid")
+
 
 class TestGetMessage:
     def test_parses_message_json(self, thread_json):
@@ -115,6 +130,26 @@ class TestGetMessage:
         with patch("subprocess.run", return_value=mock_result):
             with pytest.raises(GogAPIError):
                 get_message("msg001")
+
+    def test_raises_api_error_on_non_dict_response(self):
+        """Cover the 'not isinstance(data, dict)' branch in get_message."""
+        mock_result = MagicMock(returncode=0, stdout=json.dumps([1, 2, 3]), stderr="")
+        with patch("subprocess.run", return_value=mock_result):
+            with pytest.raises(GogAPIError):
+                get_message("someid")
+
+
+class TestDownloadAttachments:
+    def test_calls_gog_with_download_flags(self, tmp_path):
+        from gog2md.gog_wrapper import download_attachments
+
+        mock_result = MagicMock(returncode=0, stdout="[]", stderr="")
+        with patch("subprocess.run", return_value=mock_result) as mock_run:
+            result = download_attachments("threadX", tmp_path)
+        args = mock_run.call_args[0][0]
+        assert "--download" in args
+        assert "--out-dir" in args
+        assert isinstance(result, list)
 
 
 class TestMessageParsing:
@@ -133,6 +168,100 @@ class TestMessageParsing:
     def test_missing_header_returns_none(self, thread_json):
         msg = Message.from_json(thread_json["messages"][0])
         assert msg.get_header("X-Nonexistent") is None
+
+    def test_decode_body_no_data_returns_none(self, thread_json):
+        from gog2md.gog_wrapper import MessagePart
+
+        part = MessagePart(
+            mime_type="text/plain",
+            part_id="0",
+            body_data=None,
+            body_size=0,
+        )
+        assert part.decode_body() is None
+
+    def test_decode_body_invalid_base64_returns_none(self, thread_json):
+        """Cover lines 65-66: except Exception → return None."""
+        from unittest.mock import patch
+
+        from gog2md.gog_wrapper import MessagePart
+
+        part = MessagePart(
+            mime_type="text/plain",
+            part_id="0",
+            body_data="dGVzdA==",  # valid base64 for "test"
+            body_size=4,
+        )
+        # Force an exception in urlsafe_b64decode to cover the except branch
+        import base64
+
+        with patch.object(base64, "urlsafe_b64decode", side_effect=ValueError("bad")):
+            result = part.decode_body()
+        assert result is None
+
+    def test_get_html_body_returns_none_when_no_html(self, thread_json):
+        data = thread_json["messages"][0]
+        data["payload"]["mimeType"] = "text/plain"
+        data["payload"]["body"]["data"] = ""  # no content either
+        msg = Message.from_json(data)
+        # Only has text/plain part — get_html_body should return None
+        assert msg.get_html_body() is None
+
+    def test_get_text_body_returns_none_when_no_text(self, thread_json):
+        data = thread_json["messages"][0]
+        # mimeType is text/html, so _find_parts("text/plain") finds nothing
+        msg = Message.from_json(data)
+        assert msg.get_text_body() is None
+
+    def test_date_property_falls_back_to_internal_date_on_bad_header(self, thread_json):
+        """Cover lines 136-138: invalid Date header falls back to internal_date."""
+        data = thread_json["messages"][0]
+        # Inject an unparseable Date header
+        for h in data["payload"]["headers"]:
+            if h["name"] == "Date":
+                h["value"] = "not a date"
+        msg = Message.from_json(data)
+        # Should fall back to internal_date without raising
+        date = msg.date
+        assert date == msg.internal_date
+
+    def test_message_from_json_multipart(self, thread_json):
+        """Cover the parts_data branch (non-empty list)."""
+        import base64
+
+        html_b64 = base64.b64encode(b"<p>hello</p>").decode()
+        text_b64 = base64.b64encode(b"hello").decode()
+        data = {
+            "id": "msgX",
+            "threadId": "threadX",
+            "labelIds": ["INBOX"],
+            "internalDate": "1740844320000",
+            "payload": {
+                "mimeType": "multipart/alternative",
+                "headers": [
+                    {"name": "From", "value": "a@b.com"},
+                    {"name": "Subject", "value": "Test"},
+                    {"name": "Date", "value": "Mon, 01 Mar 2026 14:32:00 +0000"},
+                ],
+                "parts": [
+                    {
+                        "mimeType": "text/plain",
+                        "partId": "0",
+                        "body": {"size": 5, "data": text_b64},
+                        "parts": [],
+                    },
+                    {
+                        "mimeType": "text/html",
+                        "partId": "1",
+                        "body": {"size": 12, "data": html_b64},
+                        "parts": [],
+                    },
+                ],
+            },
+        }
+        msg = Message.from_json(data)
+        assert msg.get_html_body() == "<p>hello</p>"
+        assert msg.get_text_body() == "hello"
 
 
 class TestThreadParsing:

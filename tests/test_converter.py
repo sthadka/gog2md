@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from gog2md.converter import (
     convert_html_to_markdown,
+    extract_inline_images,
     handle_gmail_quotes,
     post_process_markdown,
     pre_clean_html,
@@ -57,6 +58,25 @@ class TestPreCleanHtml:
         result = pre_clean_html(self._parse(html))
         assert result.find("div", class_="gmail_extra") is None
         assert result.find("p") is not None
+
+    def test_removes_img_with_tracking_url(self):
+        """Cover the tracking/pixel URL removal branch."""
+        html = '<html><body><img src="https://example.com/tracking?id=1"></body></html>'
+        result = pre_clean_html(self._parse(html))
+        assert result.find("img") is None
+
+    def test_removes_img_with_pixel_url(self):
+        html = '<html><body><img src="https://example.com/pixel.gif"></body></html>'
+        result = pre_clean_html(self._parse(html))
+        assert result.find("img") is None
+
+    def test_preserves_img_with_non_numeric_size(self):
+        """Cover the ValueError/TypeError branch — non-integer width/height."""
+        html = (
+            '<html><body><img src="photo.jpg" width="auto" height="auto"></body></html>'
+        )
+        result = pre_clean_html(self._parse(html))
+        assert result.find("img") is not None
 
 
 class TestHandleGmailQuotes:
@@ -134,6 +154,54 @@ class TestPostProcessMarkdown:
         assert result == text
 
 
+class TestExtractInlineImages:
+    def _parse(self, html: str) -> BeautifulSoup:
+        return BeautifulSoup(html, "lxml")
+
+    def test_base64_png_saved_to_disk(self, tmp_path):
+        import base64
+
+        png_data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 20).decode()
+        html = f'<img src="data:image/png;base64,{png_data}">'
+        soup = self._parse(html)
+        result = extract_inline_images(soup, "msg1", tmp_path)
+        saved = list(tmp_path.iterdir())
+        assert len(saved) == 1
+        assert saved[0].suffix == ".png"
+        img = result.find("img")
+        assert img["src"].startswith("./images/")
+
+    def test_unknown_scheme_skipped(self, tmp_path):
+        html = '<img src="cid:attachment001">'
+        soup = self._parse(html)
+        extract_inline_images(soup, "msg1", tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_empty_src_skipped(self, tmp_path):
+        html = "<img>"
+        soup = self._parse(html)
+        extract_inline_images(soup, "msg1", tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_bad_base64_skipped(self, tmp_path):
+        html = '<img src="data:image/png;base64,!!!NOTBASE64!!!">'
+        soup = self._parse(html)
+        extract_inline_images(soup, "msg1", tmp_path)
+        # Should not raise, should skip the image
+        assert list(tmp_path.iterdir()) == []
+
+    def test_jpeg_mime_type_sets_ext(self, tmp_path):
+        import base64
+
+        jpeg_data = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 10).decode()
+        html = f'<img src="data:image/jpeg;base64,{jpeg_data}">'
+        soup = self._parse(html)
+        extract_inline_images(soup, "msg1", tmp_path)
+        saved = list(tmp_path.iterdir())
+        assert len(saved) == 1
+        assert saved[0].suffix == ".jpeg"
+
+
 class TestConvertHtmlToMarkdown:
     def test_converts_basic_html(self):
         html = "<p>Hello <strong>world</strong></p>"
@@ -184,3 +252,15 @@ class TestConvertHtmlToMarkdown:
         html = '<p>main</p><div class="gmail_quote"><p>quoted</p></div>'
         result = convert_html_to_markdown(html, "msg001")
         assert "quoted" in result
+
+    def test_with_image_dir_extracts_images(self, tmp_path):
+        """Cover the image_dir branch in convert_html_to_markdown."""
+        import base64
+
+        png_data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 20).decode()
+        html = f'<p>text</p><img src="data:image/png;base64,{png_data}">'
+        result = convert_html_to_markdown(html, "msg001", image_dir=tmp_path)
+        assert "text" in result
+        # Image should have been saved
+        saved = list(tmp_path.iterdir())
+        assert len(saved) == 1

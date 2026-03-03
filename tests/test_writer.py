@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from gog2md.gog_wrapper import Message, Thread
+from gog2md.gog_wrapper import Message, MessagePart, Thread
 from gog2md.writer import (
     OrganizeBy,
+    _render_message_body,
     export_message,
     export_thread,
     format_message_header,
@@ -121,13 +122,27 @@ class TestGenerateFilename:
         # Thread with INBOX + IMPORTANT (both system) → fallback to unlabeled
         thread = Thread.from_json(thread_json)
         out = generate_filename(thread, OrganizeBy.LABEL, Path("/tmp/emails"))
-        # Only system labels in fixture → unlabeled
-        assert "unlabeled" in str(out) or out.parent.name != "emails"
+        # Only system labels in fixture → unlabeled subdir
+        assert "unlabeled" in str(out)
+
+    def test_label_strategy_uses_first_non_system_label(self, thread_json):
+        """Cover line 68: return label (non-system label found)."""
+        thread = Thread.from_json(thread_json)
+        # Inject a non-system label into the first message
+        thread.messages[0].label_ids = ["INBOX", "project-alpha"]
+        out = generate_filename(thread, OrganizeBy.LABEL, Path("/tmp/emails"))
+        assert "project-alpha" in str(out)
 
     def test_output_dir_is_parent(self, sample_thread):
         base = Path("/tmp/test_output")
         out = generate_filename(sample_thread, OrganizeBy.DATE, base)
         assert str(out).startswith(str(base))
+
+    def test_unknown_strategy_returns_slug_md(self, sample_thread):
+        """Cover the else branch in generate_filename."""
+        out = generate_filename(sample_thread, "unknown", Path("/tmp/emails"))
+        assert out.name.endswith(".md")
+        assert out.parent == Path("/tmp/emails")
 
 
 class TestShouldSkipExisting:
@@ -143,6 +158,60 @@ class TestShouldSkipExisting:
         f = tmp_path / "empty.md"
         f.write_text("")
         assert not should_skip_existing(f)
+
+
+class TestRenderMessageBody:
+    def _make_message(self, thread_json, *, with_html=True, with_text=True) -> Message:
+        import base64
+        from datetime import UTC, datetime
+
+        from gog2md.gog_wrapper import Header
+
+        html_b64 = base64.b64encode(b"<p>hello html</p>").decode()
+        text_b64 = base64.b64encode(b"hello text").decode()
+        parts: list[MessagePart] = []
+        if with_html:
+            parts.append(
+                MessagePart(
+                    mime_type="text/html",
+                    part_id="0",
+                    body_data=html_b64,
+                    body_size=len(html_b64),
+                )
+            )
+        if with_text:
+            parts.append(
+                MessagePart(
+                    mime_type="text/plain",
+                    part_id="1",
+                    body_data=text_b64,
+                    body_size=len(text_b64),
+                )
+            )
+        return Message(
+            id="msg_test",
+            thread_id="thread_test",
+            internal_date=datetime.now(tz=UTC),
+            label_ids=["INBOX"],
+            headers=[
+                Header(name="From", value="a@b.com"),
+                Header(name="Subject", value="Test"),
+                Header(name="Date", value="Mon, 01 Mar 2026 14:32:00 +0000"),
+            ],
+            parts=parts,
+        )
+
+    def test_text_fallback_when_no_html(self, thread_json):
+        """Cover lines 109-111: text body used when no HTML."""
+        msg = self._make_message(thread_json, with_html=False, with_text=True)
+        result = _render_message_body(msg, None)
+        assert "hello text" in result
+
+    def test_empty_message_when_no_content(self, thread_json):
+        """Cover line 112: returns '(Empty message)' when no body."""
+        msg = self._make_message(thread_json, with_html=False, with_text=False)
+        result = _render_message_body(msg, None)
+        assert result == "(Empty message)"
 
 
 class TestExportThread:
