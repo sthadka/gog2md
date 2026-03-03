@@ -30,8 +30,8 @@ def thread_json() -> dict:
 
 
 @pytest.fixture
-def search_json() -> list:
-    return json.loads((FIXTURES / "gog_search_response.json").read_text())
+def search_json() -> dict:
+    return json.loads((FIXTURES / "gog_search_response.json").read_text())  # type: ignore[return-value]
 
 
 class TestCheckGogInstalled:
@@ -54,13 +54,28 @@ class TestSearchThreads:
         assert isinstance(summaries[0], ThreadSummary)
         assert summaries[0].id == "18d4f2a3b8c9e1f0"
 
-    def test_handles_dict_response_with_messages_key(self, search_json):
-        """Cover the dict branch in search_threads."""
-        wrapped = {"messages": search_json}
-        mock_result = MagicMock(returncode=0, stdout=json.dumps(wrapped), stderr="")
+    def test_handles_dict_response_with_threads_key(self, search_json):
+        """Cover the dict branch in search_threads (gog native format)."""
+        mock_result = MagicMock(returncode=0, stdout=json.dumps(search_json), stderr="")
         with patch("subprocess.run", return_value=mock_result):
             summaries = search_threads("test")
         assert len(summaries) == 2
+
+    def test_handles_dict_response_with_messages_key(self):
+        """Cover the fallback 'messages' key in search_threads."""
+        item = {
+            "id": "t1",
+            "date": "2026-03-01 10:00",
+            "from": "a@b.com",
+            "subject": "Test",
+            "labels": [],
+            "messageCount": 1,
+        }
+        wrapped = {"messages": [item]}
+        mock_result = MagicMock(returncode=0, stdout=json.dumps(wrapped), stderr="")
+        with patch("subprocess.run", return_value=mock_result):
+            summaries = search_threads("test")
+        assert len(summaries) == 1
 
     def test_raises_not_found_when_gog_missing(self):
         with patch("subprocess.run", side_effect=FileNotFoundError):

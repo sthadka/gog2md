@@ -262,12 +262,25 @@ def search(
 
 
 @app.command()
-def tui() -> None:
+def tui(
+    query: str = typer.Option(
+        "newer_than:7d",
+        "--query",
+        "-q",
+        help="Initial Gmail search query to pre-populate the TUI search box.",
+    ),
+    output_dir: Path = typer.Option(
+        Path("./emails"), "--output-dir", "-d", help="Output directory for exports"
+    ),
+    organize_by: OrganizeByOption = typer.Option(
+        OrganizeByOption.DATE, "--organize-by", help="File organization strategy"
+    ),
+) -> None:
     """Launch interactive TUI for browsing and exporting."""
     try:
         from .tui import run_tui  # noqa: PLC0415
 
-        run_tui()
+        run_tui(query=query, output_dir=output_dir, organize_by=organize_by.value)
     except ImportError as e:
         typer.echo(f"❌ TUI dependencies not available: {e}", err=True)
         raise typer.Exit(1)

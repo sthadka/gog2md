@@ -21,8 +21,8 @@ def thread_data() -> dict:
 
 
 @pytest.fixture
-def search_data() -> list:
-    return json.loads((FIXTURES / "gog_search_response.json").read_text())
+def search_data() -> dict:
+    return json.loads((FIXTURES / "gog_search_response.json").read_text())  # type: ignore[return-value]
 
 
 def _mock_run(returncode: int = 0, stdout: str = "", stderr: str = "") -> MagicMock:

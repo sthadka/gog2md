@@ -17,7 +17,10 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 def _make_summaries() -> list[ThreadSummary]:
     search_json = json.loads((FIXTURES / "gog_search_response.json").read_text())
-    return [ThreadSummary.from_json(item) for item in search_json]
+    items = (
+        search_json if isinstance(search_json, list) else search_json.get("threads", [])
+    )
+    return [ThreadSummary.from_json(item) for item in items]
 
 
 @pytest.fixture

@@ -224,18 +224,39 @@ class ThreadSummary:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ThreadSummary:
-        """Parse from gog search JSON."""
-        internal_date_ms = int(data.get("internalDate", 0))
-        date = datetime.fromtimestamp(internal_date_ms / 1000, tz=UTC)
-        payload = data.get("payload", {})
-        headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
+        """Parse from gog search JSON (gog native or Gmail API format)."""
+        # gog native: "date" is "YYYY-MM-DD HH:MM"
+        # Gmail API fallback: "internalDate" is milliseconds since epoch
+        date_str = str(data.get("date", ""))
+        date: datetime
+        if date_str:
+            try:
+                date = datetime.strptime(date_str, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+            except ValueError:
+                date = datetime.now(tz=UTC)
+        else:
+            internal_date_ms = int(data.get("internalDate", 0))
+            date = datetime.fromtimestamp(internal_date_ms / 1000, tz=UTC)
+
+        # gog native: "from"/"subject" at top level
+        # Gmail API: nested in payload.headers
+        from_val: str = str(data["from"]) if "from" in data else ""
+        subject_val: str = str(data["subject"]) if "subject" in data else ""
+        if not from_val or not subject_val:
+            payload = data.get("payload", {})
+            headers = {
+                h["name"].lower(): h["value"] for h in payload.get("headers", [])
+            }
+            from_val = from_val or str(headers.get("from", "Unknown"))
+            subject_val = subject_val or str(headers.get("subject", "(No Subject)"))
+
         return cls(
-            id=data["id"],
+            id=str(data["id"]),
             date=date,
-            from_=headers.get("from", "Unknown"),
-            subject=headers.get("subject", "(No Subject)"),
-            labels=data.get("labelIds", []),
-            message_count=1,
+            from_=from_val or "Unknown",
+            subject=subject_val or "(No Subject)",
+            labels=list(data.get("labels", data.get("labelIds", []))),
+            message_count=int(data.get("messageCount", 1)),
         )
 
 
@@ -286,9 +307,16 @@ def check_gog_installed() -> bool:
 def search_threads(query: str, max_results: int = 100) -> list[ThreadSummary]:
     """Execute: gog gmail search '<query>' --json --max <max>"""
     data = _run_gog(["gmail", "search", query, "--json", "--max", str(max_results)])
-    if not isinstance(data, list):
-        data = data.get("messages", []) if isinstance(data, dict) else []
-    return [ThreadSummary.from_json(item) for item in data]
+    items: list[Any]
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        # gog native: {"threads": [...]}; fallback: {"messages": [...]}
+        raw = data.get("threads") or data.get("messages") or []
+        items = raw if isinstance(raw, list) else []
+    else:
+        items = []
+    return [ThreadSummary.from_json(item) for item in items]
 
 
 def get_thread(thread_id: str) -> Thread:
@@ -296,6 +324,9 @@ def get_thread(thread_id: str) -> Thread:
     data = _run_gog(["gmail", "thread", "get", thread_id, "--json"])
     if not isinstance(data, dict):
         raise GogAPIError(f"Expected dict from thread get, got {type(data)}")
+    # Unwrap gog envelope: {"downloaded": null, "thread": {...}}
+    if "thread" in data:
+        data = data["thread"]
     return Thread.from_json(data)
 
 
