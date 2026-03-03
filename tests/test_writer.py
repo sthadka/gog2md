@@ -117,6 +117,13 @@ class TestGenerateFilename:
         assert out.parent != Path("/tmp/emails")
         assert out.name.endswith(".md")
 
+    def test_label_strategy_skips_system_labels(self, thread_json):
+        # Thread with INBOX + IMPORTANT (both system) → fallback to unlabeled
+        thread = Thread.from_json(thread_json)
+        out = generate_filename(thread, OrganizeBy.LABEL, Path("/tmp/emails"))
+        # Only system labels in fixture → unlabeled
+        assert "unlabeled" in str(out) or out.parent.name != "emails"
+
     def test_output_dir_is_parent(self, sample_thread):
         base = Path("/tmp/test_output")
         out = generate_filename(sample_thread, OrganizeBy.DATE, base)

@@ -56,6 +56,19 @@ def format_message_header(message: Message) -> str:
     return f"## {message.from_} — {date_str}"
 
 
+_SYSTEM_LABELS = frozenset(
+    {"INBOX", "UNREAD", "SENT", "DRAFT", "SPAM", "TRASH", "STARRED", "IMPORTANT"}
+)
+
+
+def _primary_label(thread: Thread) -> str:
+    """Return the first non-system label, or 'unlabeled' if none found."""
+    for label in thread.labels:
+        if label not in _SYSTEM_LABELS:
+            return label
+    return "unlabeled"
+
+
 def generate_filename(
     thread: Thread,
     organize_by: str,
@@ -70,8 +83,8 @@ def generate_filename(
     elif organize_by == OrganizeBy.THREAD:
         return output_dir / f"{thread.id}_{slug}.md"
     elif organize_by == OrganizeBy.LABEL:
-        primary_label = thread.labels[0] if thread.labels else "unlabeled"
-        label_dir = output_dir / slugify(primary_label)
+        label = _primary_label(thread)
+        label_dir = output_dir / slugify(label)
         return label_dir / f"{slug}.md"
     else:
         return output_dir / f"{slug}.md"

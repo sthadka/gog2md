@@ -136,6 +136,12 @@ def search(
     max_results: int = typer.Option(
         100, "--max-results", "-n", help="Maximum number of threads to fetch"
     ),
+    labels: list[str] = typer.Option(
+        [],
+        "--label",
+        "-l",
+        help="Filter by label (can be specified multiple times)",
+    ),
     download_attachments: bool = typer.Option(
         False, "--download-attachments", "-a", help="Download attachments"
     ),
@@ -152,9 +158,13 @@ def search(
         summaries = search_threads(query, max_results=max_results)
         typer.echo(f"Found {len(summaries)} thread(s)", err=True)
 
+        label_set = set(labels)
         exported = 0
         skipped = 0
         for summary in summaries:
+            # Filter by label if specified
+            if label_set and not label_set.intersection(summary.labels):
+                continue
             try:
                 t = get_thread(summary.id)
                 out_path = generate_filename(t, organize_by.value, output_dir)
